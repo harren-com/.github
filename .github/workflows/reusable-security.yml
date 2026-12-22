@@ -52,15 +52,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ inputs.python-version }}
 
       - name: Cache pip packages
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-security-${{ hashFiles('requirements*.txt') }}
@@ -120,7 +120,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
@@ -128,11 +128,15 @@ jobs:
       # (/var/run/docker.sock) — shared-runners sind PSS-restricted ohne Docker.
       # Binary-Scan über die volle Git-History ist zudem gründlicher als der
       # frühere BASE..HEAD-Diff (Secrets in alten Commits werden mitgefunden).
-      - name: TruffleHog installieren (v3.95.5, Binary — kein Docker nötig)
+      - name: TruffleHog installieren (v3.100.2, sha256-geprüft, Binary — kein Docker nötig)
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -sSfL https://github.com/trufflesecurity/trufflehog/releases/download/v3.95.5/trufflehog_3.95.5_linux_amd64.tar.gz \
-            | tar -xz -C "$HOME/.local/bin" trufflehog
+          TH_VERSION=3.100.2
+          TH_SHA256=95768c11ecada399e88df145e9ea00fee3a83f473a63498892b492b168b06ee6
+          TH_TGZ="$(mktemp)"
+          curl -sSfL -o "$TH_TGZ" "https://github.com/trufflesecurity/trufflehog/releases/download/v${TH_VERSION}/trufflehog_${TH_VERSION}_linux_amd64.tar.gz"
+          echo "${TH_SHA256}  ${TH_TGZ}" | sha256sum -c -
+          tar -xzf "$TH_TGZ" -C "$HOME/.local/bin" trufflehog
           "$HOME/.local/bin/trufflehog" --version
 
       - name: TruffleHog Scan (nur verifizierte Findings, volle Git-History)
@@ -156,15 +160,19 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Trivy installieren (v0.71.0, kein Docker-Daemon nötig)
+      - name: Trivy installieren (v0.77.0, sha256-geprüft, kein Docker-Daemon nötig)
         run: |
           # Install nach $HOME/.local/bin — ARC-Runner-User ist non-root,
           # /usr/local/bin ist nicht beschreibbar (Permission denied).
           mkdir -p "$HOME/.local/bin"
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.71.0/contrib/install.sh \
-            | sh -s -- -b "$HOME/.local/bin" v0.71.0
+          TRIVY_VERSION=0.77.0
+          TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          TRIVY_TGZ="$(mktemp)"
+          curl -sSfL -o "$TRIVY_TGZ" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  ${TRIVY_TGZ}" | sha256sum -c -
+          tar -xzf "$TRIVY_TGZ" -C "$HOME/.local/bin" trivy
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/trivy" --version
 
@@ -197,7 +205,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Relevante Konfigurationsdateien erkennen
         id: detect
@@ -214,14 +222,18 @@ jobs:
             echo "Konfigurationsdateien gefunden: $FOUND (und ggf. weitere)"
           fi
 
-      - name: Trivy installieren (v0.71.0)
+      - name: Trivy installieren (v0.77.0, sha256-geprüft)
         if: steps.detect.outputs.has_config == 'true'
         run: |
           # Install nach $HOME/.local/bin — ARC-Runner-User ist non-root,
           # /usr/local/bin ist nicht beschreibbar (Permission denied).
           mkdir -p "$HOME/.local/bin"
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.71.0/contrib/install.sh \
-            | sh -s -- -b "$HOME/.local/bin" v0.71.0
+          TRIVY_VERSION=0.77.0
+          TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          TRIVY_TGZ="$(mktemp)"
+          curl -sSfL -o "$TRIVY_TGZ" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  ${TRIVY_TGZ}" | sha256sum -c -
+          tar -xzf "$TRIVY_TGZ" -C "$HOME/.local/bin" trivy
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/trivy" --version
 
@@ -259,7 +271,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: package.json erkennen
         id: detect
@@ -307,18 +319,22 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Docker-Login ghcr.io
         run: echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
-      - name: Trivy installieren (v0.71.0)
+      - name: Trivy installieren (v0.77.0, sha256-geprüft)
         run: |
           # Install nach $HOME/.local/bin — ARC-Runner-User ist non-root,
           # /usr/local/bin ist nicht beschreibbar (Permission denied).
           mkdir -p "$HOME/.local/bin"
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.71.0/contrib/install.sh \
-            | sh -s -- -b "$HOME/.local/bin" v0.71.0
+          TRIVY_VERSION=0.77.0
+          TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          TRIVY_TGZ="$(mktemp)"
+          curl -sSfL -o "$TRIVY_TGZ" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  ${TRIVY_TGZ}" | sha256sum -c -
+          tar -xzf "$TRIVY_TGZ" -C "$HOME/.local/bin" trivy
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/trivy" --version
 
@@ -351,15 +367,19 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Trivy installieren (v0.71.0)
+      - name: Trivy installieren (v0.77.0, sha256-geprüft)
         run: |
           # Install nach $HOME/.local/bin — ARC-Runner-User ist non-root,
           # /usr/local/bin ist nicht beschreibbar (Permission denied).
           mkdir -p "$HOME/.local/bin"
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.71.0/contrib/install.sh \
-            | sh -s -- -b "$HOME/.local/bin" v0.71.0
+          TRIVY_VERSION=0.77.0
+          TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          TRIVY_TGZ="$(mktemp)"
+          curl -sSfL -o "$TRIVY_TGZ" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  ${TRIVY_TGZ}" | sha256sum -c -
+          tar -xzf "$TRIVY_TGZ" -C "$HOME/.local/bin" trivy
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/trivy" --version
 
@@ -371,7 +391,7 @@ jobs:
             .
 
       - name: SBOM als Artifact hochladen
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sbom-cyclonedx
           path: sbom.cdx.json

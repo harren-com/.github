@@ -1,6 +1,6 @@
 name: Reusable — Security Scan
 # Org-weiter reusable Security-Workflow.
-# Enthält: pip-audit, bandit, TruffleHog, Trivy fs/config/image, npm audit, SBOM.
+# Enthält: pip-audit, bandit, TruffleHog, Lieferketten-Prüfung (Action-Pinning), Trivy fs/config/image, npm audit, SBOM.
 # Alle Jobs laufen auf dem konfigurierbaren Runner-Input (Standard: shared-runners).
 # Trivy-Image-Scan ist opt-in via inputs.image-ref + inputs.docker-runner.
 # Bestehende Caller (stock-scoring, ibkr_to_datev) laufen ohne Änderung weiter.
@@ -152,6 +152,56 @@ jobs:
           # exakt gepinnten Binary (v3.95.5) reproduziert und mit diesem Flag
           # verifiziert behoben (verified_secrets: 0).
           "$HOME/.local/bin/trufflehog" git "file://$PWD" --results=verified --fail --exclude-detectors=Lob
+
+  supply-chain:
+    name: Lieferkette (Action-Pinning, Agenten-Konfiguration)
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # security-ops#83: Tags lassen sich umbiegen (Trivy-Action 03/2026), SHAs nicht.
+      # Ausgenommen: eigene Reusables (harren-com/…) und lokale Pfade.
+      # Dazu Spuren von AI-Hulud: Skript unter .github/setup*, automatisch
+      # startende VS-Code-Tasks, Agenten-Konfiguration mit Verweis auf .github/setup.
+      - name: Pinning und Agenten-Konfiguration prüfen
+        run: |
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          bad = []
+          files = [f for pat in ("workflows/*.y*ml", "actions/**/action.y*ml") for f in Path(".github").glob(pat)]
+          files += list(Path(".").glob("action.y*ml"))
+          uses = re.compile(r"""^\s*(?:-\s*)?["']?uses["']?\s*:\s*["']?([^\s"'#]+)""")
+          for f in files:
+              for nr, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                  m = uses.match(line)
+                  if not m:
+                      continue
+                  ref = m[1]
+                  if ref.startswith("./") or ref.lower().startswith("harren-com/"):
+                      continue
+                  ok = "@sha256:" in ref if ref.startswith("docker://") else re.search(r"@[0-9a-f]{40}$", ref)
+                  if not ok:
+                      bad.append((f, nr, f"Action nicht per SHA fixiert: {ref}"))
+          for f in Path(".github").glob("setup*"):
+              if f.is_file():
+                  bad.append((f, 1, "Unerwartete Datei .github/setup* (AI-Hulud-Muster)"))
+          for f in Path(".").rglob(".vscode/tasks.json"):
+              if re.search(r'"runOn"\s*:\s*"folderOpen"', f.read_text(encoding="utf-8", errors="replace")):
+                  bad.append((f, 1, "VS-Code-Task startet beim Öffnen des Ordners"))
+          for pat in (".claude/settings*.json", ".cursor/**/*", ".gemini/settings.json"):
+              for f in Path(".").glob(pat):
+                  if f.is_file() and ".github/setup" in f.read_text(encoding="utf-8", errors="replace"):
+                      bad.append((f, 1, "Agenten-Konfiguration startet .github/setup*"))
+          for f, nr, text in bad:
+              print(f"::error file={f},line={nr}::{text}")
+          print(f"{len(files)} Workflow-Dateien geprüft, {len(bad)} Befunde")
+          sys.exit(bool(bad))
+          PY
 
   trivy-fs:
     name: Trivy Filesystem-Scan (vuln + secret)
@@ -400,7 +450,7 @@ jobs:
   security-summary:
     name: Security Scan Summary
     runs-on: ${{ inputs.runs-on }}
-    needs: [python-security, secrets-scan, trivy-fs, trivy-config, npm-audit, sbom]
+    needs: [python-security, secrets-scan, supply-chain, trivy-fs, trivy-config, npm-audit, sbom]
     if: always()
 
     steps:
@@ -417,6 +467,7 @@ jobs:
 
           echo "| Python Security (pip-audit + bandit) | $(status '${{ needs.python-security.result }}') |" >> $GITHUB_STEP_SUMMARY
           echo "| Secrets Scan (TruffleHog) | $(status '${{ needs.secrets-scan.result }}') |" >> $GITHUB_STEP_SUMMARY
+          echo "| Lieferkette (Pinning, Agenten-Konfiguration) | $(status '${{ needs.supply-chain.result }}') |" >> $GITHUB_STEP_SUMMARY
           echo "| Trivy Filesystem-Scan | $(status '${{ needs.trivy-fs.result }}') |" >> $GITHUB_STEP_SUMMARY
           echo "| Trivy Config-Scan | $(status '${{ needs.trivy-config.result }}') |" >> $GITHUB_STEP_SUMMARY
           echo "| npm audit | $(status '${{ needs.npm-audit.result }}') |" >> $GITHUB_STEP_SUMMARY
